@@ -1,0 +1,1 @@
+{"description":"Simulation de vie statistique — backend et logique métier (binôme Bolt / Muse)","engines":{"node":">=18"},"name":"last-pourcent","private":true,"scripts":{"simulate":"node tools/simulate.js","test":"node tests/engine.test.js"},"version":"0.1.0"}
