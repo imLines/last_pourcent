@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>1% — Une vie, des probabilités</title>
+<meta name="description" content="Simulation de vie statistique : naissance pondérée par les probabilités réelles, chaque action coûte un an.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%2305060a'/%3E%3Ctext x='50' y='66' font-size='44' font-weight='800' fill='%23f2f4fa' text-anchor='middle' font-family='sans-serif'%3E1%25%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ============ ÉCRAN ACCUEIL ============ -->
+<section id="ecran-accueil" class="ecran">
+  <div class="accueil-haut">
+    <canvas id="globe" width="320" height="320" aria-hidden="true"></canvas>
+    <span class="etiquette-pays etiquette-inde">Inde · 17 % des naissances</span>
+    <span class="etiquette-pays etiquette-france">France · 0,5 %</span>
+  </div>
+  <h1 class="titre-geant">1%</h1>
+  <p class="accroche">Tu ne choisis pas où tu nais.<br>Chaque action te coûte un an de vie.</p>
+  <p class="source">Naissances par an : ONU et Insee, arrondies.</p>
+
+  <nav class="modes" aria-label="Modes de jeu">
+    <button class="mode mode-actif" type="button" data-mode="entrainement">Entraînement</button>
+    <button class="mode" type="button" data-mode="classee">Classée <span class="bientot">prototype serveur</span></button>
+    <button class="mode" type="button" disabled>Vie du jour <span class="bientot">bientôt</span></button>
+    <button class="mode" type="button" disabled>Personnalisée <span class="bientot">bientôt</span></button>
+  </nav>
+  <p id="erreur-reseau" class="erreur-reseau cache" role="alert"></p>
+
+  <button id="btn-vivre" class="btn-principal" type="button">Vivre</button>
+  <button id="btn-continuer" class="btn-secondaire cache" type="button">Continuer ma vie en cours</button>
+
+  <details class="reglages">
+    <summary>Réglages</summary>
+    <label><input type="checkbox" id="reg-son"> Sons</label>
+    <label><input type="checkbox" id="reg-musique"> Musique</label>
+    <label class="reg-volume">Volume <input type="range" id="reg-volume" min="0" max="100" value="50"></label>
+  </details>
+  <p class="version">v0.2.0</p>
+</section>
+
+<!-- ============ ÉCRAN NAISSANCE ============ -->
+<section id="ecran-naissance" class="ecran cache">
+  <p class="naissance-intro">Tu nais en…</p>
+  <h2 id="naissance-pays" class="naissance-pays">—</h2>
+  <div id="naissance-jauges" class="jauges"></div>
+  <p id="naissance-rarete" class="rarete cache"></p>
+  <div id="naissance-suite" class="cache">
+    <p id="naissance-resume" class="naissance-resume"></p>
+    <h3>Choisis ta voie</h3>
+    <div id="choix-branches" class="choix-branches"></div>
+  </div>
+</section>
+
+<!-- ============ ÉCRAN JEU ============ -->
+<section id="ecran-jeu" class="ecran cache">
+  <header class="barre-etat">
+    <div class="etat-bloc">
+      <span class="etat-label">Âge</span>
+      <span id="etat-age" class="etat-valeur">18 ans</span>
+    </div>
+    <div class="etat-bloc etat-sante">
+      <span class="etat-label">Santé <span id="etat-sante-texte"></span></span>
+      <span id="etat-sante-segments" class="segments" aria-hidden="true"></span>
+      <span id="etat-declin" class="etat-sous"></span>
+    </div>
+    <div class="etat-bloc">
+      <span class="etat-label">Stress</span>
+      <span id="etat-stress" class="etat-valeur">0</span>
+    </div>
+  </header>
+
+  <div class="fortune-zone">
+    <p class="fortune-label">Fortune</p>
+    <p id="fortune" class="fortune">0 €</p>
+    <p class="top-ligne">Top mondial <strong id="top">76 %</strong>
+      <span id="top-delta" class="top-delta"></span></p>
+    <p id="situation-badge" class="situation-badge cache"></p>
+  </div>
+
+  <p id="notification" class="notification" role="status"></p>
+
+  <main id="carte-action" class="carte-action"></main>
+
+  <nav class="onglets" aria-label="Panneaux">
+    <button type="button" data-panneau="metier">Métier</button>
+    <button type="button" data-panneau="apprendre">Apprendre</button>
+    <button type="button" data-panneau="outils">Outils</button>
+    <button type="button" data-panneau="journal">Journal</button>
+  </nav>
+  <div id="panneau" class="panneau cache"></div>
+</section>
+
+<!-- ============ ÉCRAN FIN ============ -->
+<section id="ecran-fin" class="ecran cache">
+  <p class="fin-intro">Fin de vie</p>
+  <p class="fin-top-label">Top mondial final</p>
+  <p id="fin-top" class="fin-top">—</p>
+  <p id="fin-fortune" class="fin-fortune">—</p>
+  <canvas id="fin-graphique" width="640" height="320"></canvas>
+  <div id="fin-details" class="fin-details"></div>
+  <button id="btn-partager" class="btn-secondaire" type="button">Partager mon bilan</button>
+  <button id="btn-recommencer" class="btn-principal" type="button">Revivre une autre vie</button>
+</section>
+
+<!-- ============ COUP DUR (plein écran) ============ -->
+<div id="coup-dur" class="coup-dur cache" role="alertdialog" aria-labelledby="coup-dur-titre">
+  <h2 id="coup-dur-titre"></h2>
+  <p id="coup-dur-texte"></p>
+  <button id="coup-dur-ok" class="btn-principal" type="button">Continuer</button>
+</div>
+
+<!-- ============ HISTOGRAMME (confirmation d'un pari) ============ -->
+<div id="histo" class="histo cache" role="dialog" aria-labelledby="histo-titre">
+  <div class="histo-boite">
+    <h2 id="histo-titre"></h2>
+    <div id="histo-barres"></div>
+    <p class="histo-note">Chaque action coûte un an de vie.</p>
+    <div class="histo-boutons">
+      <button id="histo-annuler" class="btn-secondaire" type="button">Renoncer</button>
+      <button id="histo-confirmer" class="btn-principal" type="button">Tenter</button>
+    </div>
+  </div>
+</div>
+
+<!-- Client mince : aucun moteur local, tout passe par l'API FastAPI. -->
+<script src="ui.js"></script>
+</body>
+</html>

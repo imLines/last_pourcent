@@ -1,106 +1,157 @@
 # Architecture — last_pourcent
 
-Document de référence du binôme Bolt ⇄ Muse. À lire en début de session,
-avec `HANDOFF.md`.
+**Stack : Python / FastAPI** (décision de Tony, 2026-12-21), bare metal
+en développement, pas de Docker en dev. Projet repris en pleine
+responsabilité par Muse. (Historique : binôme avec Bolt.new abandonné
+le même jour, Bolt crashant ; moteur d'abord en JavaScript, porté en
+Python en v0.2.0 avec preuve d'équivalence.)
 
-## Frontières du binôme
+## Principe : le serveur est l'autorité
 
-- **Muse** : backend, logique métier, API, tests, refactoring
-  (`/api`, `/src/services`, `/src/utils`, `/tests`).
-- **Bolt** : design, CSS/Tailwind, composants UI.
-- Muse ne touche à l'UI que pour brancher une vraie donnée ou corriger un
-  bug bloquant. Commits ciblés préfixés `[MUSE]`, jamais de
-  `git push --force`.
+Le moteur de jeu (`app/services/game_engine.py`) tourne **côté serveur
+uniquement**. L'interface (`public/`) est un client mince : elle envoie
+des **intentions d'action** (`{"action": "vente", "params": {"mode":
+"discret"}}`), jamais un état modifié, et affiche l'état complet renvoyé
+par le serveur.
 
-## Le point d'architecture qui décide de tout le reste
+Pourquoi : la Classée, la Vie du jour et le classement n'ont de sens que
+si le serveur calcule tout. Si le client envoyait sa fortune finale,
+n'importe qui posterait « Top 0,1 % » depuis la console. Le serveur tire
+la seed, exécute chaque action, et ne publiera au classement que les
+vies qu'il a lui-même calculées. L'entraînement passe par la même API
+(sans compte pour l'instant) : une seule boucle de jeu, un seul moteur.
 
-Le moteur (`src/services/gameEngine.js`) est du JavaScript pur, sans
-dépendance, RNG seedable, état de vie sérialisable en JSON. Deux régimes,
-à ne pas mélanger :
+## Moteur Python, portage prouvé
 
-- **Entraînement** : peut rester 100 % local (localStorage), aucun compte,
-  aucune API. Zéro coût serveur, jouable hors ligne. Le même moteur tourne
-  dans le navigateur.
-- **Classée / Vie du jour / classement** : le serveur doit être
-  l'autorité. Si le client envoie sa fortune finale, n'importe qui peut
-  poster « Top 0,1 % » depuis la console. Le serveur tire la seed,
-  exécute chaque action, et ne publie au classement que les vies qu'il a
-  lui-même calculées.
+`game_engine.py` est le portage fidèle du moteur JS v0.1.0 : mêmes
+règles, mêmes chiffres, aucun rééquilibrage, RNG mulberry32 porté à
+l'identique (arithmétique 32 bits explicite). Preuves :
 
-Conséquence pour le binôme : l'UI consomme un état de vie et envoie des
-**intentions d'action** (`{ "action": "vente", "mode": "discret" }`),
-jamais un état modifié. Le backend répond avec le nouvel état complet +
-les événements à afficher (notification, coup dur, promotion, mort).
+- `tests/test_equivalence.py` rejoue 5 trajectoires de référence
+  générées par le moteur JS avant sa suppression
+  (`tests/vecteurs-equivalence.json` : naissance, finance, rue/prison,
+  influence, mort) et exige des états identiques étape par étape,
+  `rngState` compris.
+- `tools/simulate.py` (3 × 3 000 vies, mêmes bots et seeds que la
+  simulation JS) donne des médianes **strictement identiques** à la
+  v0.1.0 : Finance 9,09 M€ / Top 2,8 %, Rue 1,81 M€ / Top 4,3 % /
+  20,4 ans de prison, Influence 7,47 M€ / Top 3,0 %.
 
-## Contrat API v1 proposé
+L'ancien moteur JS (`src/services/*.js`, tests JS, `package.json`) a été
+retiré du dépôt en v0.2.0, remplacé par le Python ; les vecteurs
+d'équivalence restent comme preuve verrouillée.
 
-Statut : **proposé, aucun endpoint encore implémenté** (lot
-d'initialisation). À valider contre la stack retenue avant implémentation.
+## Contrat API implémenté (v0.2.0)
 
-Toutes les réponses de jeu ont la même enveloppe :
+Toutes les réponses de jeu ont la même enveloppe : la vie complète en
+vue filtrée, plus les événements à afficher. Exemple réel
+(`POST /api/vies`, extrait) :
 
 ```json
 {
-  "vie": { "id": "…", "phase": "jeu", "age": 31, "fortune": 1500000,
-           "top": 4.5, "sante": 7, "branche": "rue", "rang": 1,
-           "jauge": 40, "anciennete": 2, "quartier": 2 },
-  "evenements": [
-    { "type": "notification", "texte": "…" },
-    { "type": "coupDur", "titre": "…", "texte": "…" }
-  ]
+  "vie": {
+    "id": "7bdf08df222f489aab89985b9c32d7ea",
+    "mode": "classee",
+    "phase": "naissance",
+    "pays": "Nigeria",
+    "age": 18,
+    "fortune": 0,
+    "top": 76.0,
+    "sante": 7,
+    "envNiveau": 1
+  },
+  "evenements": []
 }
 ```
 
-| Route | Rôle | Moteur correspondant |
-|---|---|---|
-| `POST /api/vies` `{mode}` | Crée une vie, seed tirée serveur | `nouvelleVie(seed)` |
-| `GET /api/vies/:id` | Reprend une vie en cours | `deserialiser` |
-| `POST /api/vies/:id/branche` `{branche}` | Choix de branche (rue forcée si quartier dangereux) | `choisirBranche` |
-| `GET /api/vies/:id/histogramme?action=vol\|vente\|braquage&…` | Issues et risques avant pari, sans consommer d'année | `histogrammeVol/Vente/Braquage` |
-| `POST /api/vies/:id/actions` `{action, params, clientActionId}` | Une action = une année (vol, vente, braquage, publier, étudier, apprendre, déménager, soin, repos, achats, immobilier) | `action*`, `acheter*`, `avancerAnnee` |
-| `POST /api/vies/:id/finance/appels` puis `/resoudre` `{choix}` | Mini-jeu d'appels : 3 appels/an, vérifier/flair, carnet | `commencerAnneeFinance`, `resoudreAppel`, `finirAnneeFinance` |
-| `POST /api/vies/:id/abandon` | Fin volontaire, bilan identique à une mort | phase `fin` |
-| `GET /api/classement?periode=jour\|semaine\|mois\|toujours` | Vies terminées vérifiées serveur uniquement | — (nouveau) |
-| `GET /api/vie-du-jour` | Seed du jour, même départ pour tous | `nouvelleVie(seedDuJour)` |
+| Route | Rôle |
+|---|---|
+| `GET /api/sante` | Statut + version |
+| `GET /api/donnees` | Données d'affichage pour l'UI (branches, quartiers, prix…) |
+| `POST /api/vies` `{mode}` | Crée une vie, seed tirée serveur. `mode` : `entrainement` ou `classee` |
+| `GET /api/vies/{id}` | Reprend une vie (rechargement, redémarrage serveur) |
+| `POST /api/vies/{id}/branche` `{branche}` | Choix de branche (rue forcée si quartier dangereux) |
+| `GET /api/vies/{id}/histogramme?action=vol\|vente\|braquage&mode=&cible=` | Issues et risques avant pari, sans consommer d'année |
+| `POST /api/vies/{id}/actions` `{action, params, client_action_id}` | Une intention d'action (voir ci-dessous), idempotente |
+| `POST /api/vies/{id}/abandon` | Fin volontaire, bilan identique à une mort |
 
-## Garde-fous backend non négociables
+Actions acceptées par `POST /actions` (mêmes noms que les boutons UI) :
+`commencer-annee`, `vendre` `{produit}`, `verifier`, `flair`, `passer`,
+`finir-annee` (mini-jeu finance), `vol`, `preparation`, `vente`
+`{mode}`, `braquage` `{cible, choix_arrestation}`, `publier`, `repos`,
+`etudier` `{etude}`, `apprendre-video`, `apprendre-livre`, `demenager`
+`{quartier}`, `soin` `{soin}`, `objet` `{objet}`, `acheter-carte`
+`{carte}`, `carte` `{index}`, `acheter-bien` `{bien}`, `bien-travaux`,
+`bien-location`, `bien-vendre` `{index}`.
 
-1. **Seed et `rngState` jamais exposés au client en mode classé** (sinon
-   les issues futures se calculent à l'avance). L'état renvoyé par l'API
-   est une vue filtrée de l'état moteur.
-2. **Toute action validée côté serveur** : phase, branche, rang, fortune
-   suffisante, année non déjà consommée. Réponse `409` si l'état a bougé
-   (double clic, deux onglets), avec l'état courant dans le corps.
-3. **Idempotence** : chaque `POST actions` porte un `clientActionId` ; un
-   renvoi réseau ne doit pas coûter deux années de vie.
-4. **Données d'équilibrage versionnées** : `src/services/gameData.js` est
-   la source unique ; une vie garde la version de données avec laquelle
-   elle a commencé.
-5. **Tests avant UI** : les 14 tests moteur (`npm test`) et la simulation
-   (`npm run simulate`) doivent rester verts à chaque commit `[MUSE]`.
+La vue vie inclut des champs calculés serveur pour l'UI mince : `top`,
+`salaireAnnuel`, `prixBiens`, `risqueVolActuel`.
+
+## Garde-fous anti-triche et robustesse
+
+1. **Seed et `rngState` jamais exposés** dans les réponses (sinon les
+   issues futures se calculent à l'avance). Même traitement pour la
+   qualité d'un client finance tant qu'elle n'est pas vérifiée, et le
+   drapeau « toxique » des clients suivis.
+2. **Validation serveur de chaque action** : phase, branche, rang,
+   paramètres, fortune suffisante. Réponse `409` si l'action est
+   incohérente avec l'état (double clic, deux onglets, action d'une
+   autre branche, vie terminée…), `422` si le corps est mal formé,
+   `404` si la vie n'existe pas.
+3. **Idempotence** : chaque `POST /actions` porte un
+   `client_action_id`. Un renvoi réseau rejoue la même réponse
+   (`"idempotent": true`) sans consommer une deuxième année ; le même id
+   avec une autre action donne `409`. Le journal d'actions est persisté,
+   l'idempotence survit au redémarrage.
+4. **Données d'équilibrage versionnées** : `app/services/game_data.py`
+   est la source unique.
+5. **Tests** : `pytest` (équivalence, règles, API) et la simulation
+   doivent rester verts à chaque commit.
+
+## Persistance
+
+SQLite local par défaut (`data/last_pourcent.sqlite3`, ignoré par git,
+chemin configurable par `LAST_POURCENT_DB`). Tables `vies` (état moteur
+complet en JSON, seed côté serveur uniquement) et `actions` (journal
+d'idempotence). Tout passe par `app/services/store.py` : le passage à
+PostgreSQL plus tard ne touchera que cette classe.
 
 ## Structure du dépôt
 
 ```
-HANDOFF.md            coordination Bolt ⇄ Muse (lu en début de session)
-ARCHITECTURE.md       ce fichier
-INVENTAIRE.md         observé / inféré / non vérifié du jeu d'origine
-src/services/
-  gameEngine.js       moteur pur (logique métier)      — Muse
-  gameData.js         données d'équilibrage éditables  — Muse
+HANDOFF.md                 journal d'état du projet
+ARCHITECTURE.md            ce fichier
+INVENTAIRE.md              observé / inféré / non vérifié du jeu d'origine
+README.md                  lancement (Windows d'abord), tests
+requirements.txt           fastapi, uvicorn (épinglés)
+requirements-dev.txt       + pytest, httpx
+app/
+  main.py                  FastAPI, sert /api et public/
+  api.py                   endpoints, validation, idempotence, vue filtrée
+  services/
+    game_engine.py         moteur Python, autorité
+    game_data.py           données d'équilibrage éditables
+    store.py               persistance SQLite
+public/
+  index.html               écrans en HTML lisible
+  styles.css               mobile first, fond noir, grands chiffres
+  ui.js                    client mince (appels API uniquement)
 tests/
-  engine.test.js      14 tests moteur, zéro dépendance — Muse
+  test_equivalence.py      trajectoires JS vs Python, état par état
+  vecteurs-equivalence.json  références générées par le moteur JS
+  test_engine.py           règles du moteur
+  test_api.py              création, actions, idempotence, 409, reprise
 tools/
-  simulate.js         simulation de vies par stratégie — Muse
-api/                  endpoints (à venir)              — Muse
-src/utils/            utilitaires partagés (si besoin) — Muse
-(UI, CSS, Tailwind)   à venir                          — Bolt
+  simulate.py              simulation de vies par stratégie
+data/                      SQLite local (ignoré par git)
 ```
 
 ## Décisions ouvertes
 
-- Stack backend et hébergement (et articulation avec un éventuel backend
-  déjà mis en place côté Bolt, ex. Supabase).
-- Auth : compte obligatoire pour la Classée, entraînement sans compte ?
+- Hébergement (VPS, domaine, HTTPS) et passage éventuel à PostgreSQL.
+- Auth : compte obligatoire pour la Classée et le classement,
+  entraînement sans compte ? (Aujourd'hui : aucun compte, les deux modes
+  passent par la même API locale.)
+- Classement et Vie du jour : après les comptes.
 - Périmètre d'autorisation du développeur du jeu d'origine — pas de
   publication commerciale tant qu'il n'est pas confirmé.

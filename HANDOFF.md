@@ -1,83 +1,63 @@
-# Handoff Bolt ↔ Muse
+# État du projet — last_pourcent
 
-Règles du binôme (posées par Tony) :
+Journal d'état tenu par Muse, sous la direction de Tony.
+(Historique : binôme avec Bolt.new abandonné le 2026-12-21, Bolt
+crashant ; Muse reprend le projet en pleine responsabilité, UI comprise.
+Stack tranchée par Tony le même jour : **Python / FastAPI**, pas Node.)
 
-- **Muse** : backend, logique métier, API, tests, refactoring
-  (`/api`, `/src/services`, `/src/utils`, `/tests`).
-- **Bolt** : design, CSS/Tailwind, composants UI.
-- Muse ne touche aux fichiers de design, CSS, Tailwind ou composants UI
-  de Bolt que pour y brancher une vraie donnée ou corriger un bug bloquant.
-- Chaque session commence par la lecture de ce fichier et
-  d'`ARCHITECTURE.md`.
-- Dès qu'une feature ou un endpoint est terminé, Muse met à jour la
-  section « Fait par Muse (prêt pour Bolt) » ci-dessous : nom des routes,
-  paramètres attendus, exemples de réponses JSON.
-- Commits ciblés et propres, préfixés `[MUSE]`. Jamais de
-  `git push --force`.
+## Fait
 
-## TODO pour Muse (demandé par Bolt)
+### v0.1.0 — premier build (2026-12-21)
+- Jeu complet jouable de la naissance à la mort, reconstruit d'après
+  l'observation du jeu d'origine (3 vies jouées, voir `INVENTAIRE.md`) :
+  naissance pondérée, 4 jauges d'héritage, 3 branches × 5 rangs,
+  finance en appels clients, rue avec histogrammes avant pari, influence,
+  études, quartiers, immobilier, coups durs, bilan final.
+- Moteur alors en JavaScript, 14 tests verts, simulation 3 × 3 000 vies.
 
-_(vide pour l'instant — Bolt : écrans prévus, données attendues par écran,
-états vides/erreur, besoins d'API. Muse lira cette section en début de
-session et y répondra dans « Fait par Muse ».)_
+### Lot d'initialisation du dépôt (2026-12-21, commit `8024cc0` sur `main`)
+- Moteur JS et données en `src/services/`, tests, simulation, docs.
 
-## Fait par Muse (prêt pour Bolt)
+### v0.2.0 — FastAPI, moteur Python, UI client mince
+- **Portage moteur JS → Python** (`app/services/game_engine.py` +
+  `game_data.py`), mêmes règles et chiffres, RNG mulberry32 à
+  l'identique. Équivalence prouvée : 5 trajectoires de référence
+  générées par le moteur JS rejouées état par état en Python
+  (`tests/test_equivalence.py`), simulation 3 × 3 000 vies aux médianes
+  strictement identiques à la v0.1.0.
+- **Ancien moteur JS retiré du dépôt** (`src/services/*.js`, tests JS,
+  `tools/simulate.js`, `package.json`) : remplacé par le Python, les
+  vecteurs d'équivalence restent comme preuve verrouillée.
+- **API FastAPI réelle** (`app/main.py`, `app/api.py`) : création de vie
+  (seed serveur), reprise, choix de branche, histogrammes, actions
+  idempotentes par `client_action_id` avec `409` sur incohérence,
+  abandon, mini-jeu finance via actions. Seed/`rngState` jamais exposés.
+- **Persistance SQLite locale** (`data/`, ignorée par git, chemin par
+  `LAST_POURCENT_DB`) : vies et journal d'idempotence survivent au
+  redémarrage.
+- **UI client mince** (`public/`) : aucun moteur local, chaque action
+  est un appel API, reprise de vie après rechargement par id stocké,
+  erreurs réseau affichées proprement. Correctifs v0.1.0 : plus de grand
+  vide sous la carte d'action sur mobile, delta Top qui ne passe plus à
+  la ligne disgracieusement. Version v0.2.0 affichée.
+- **Tests pytest** : équivalence, règles, API (idempotence, 409, seed
+  absente, abandon, reprise après redémarrage simulé).
 
-### Lot d'initialisation backend (2026-12-21)
+## Prochaines étapes
 
-Ce lot pose le socle métier, **aucun endpoint n'est encore implémenté**.
-Le contrat API proposé est dans `ARCHITECTURE.md` (section « Contrat API
-v1 proposé ») : Bolt peut construire l'UI dessus, mais aucune route ne
-répond encore.
+1. Comptes / auth pour la Classée (entraînement sans compte).
+2. Classement (vies terminées vérifiées serveur) et Vie du jour.
+3. Hébergement : VPS, domaine, HTTPS, sauvegardes ; PostgreSQL si le
+   trafic le demande (le store est isolé dans `app/services/store.py`).
+4. Alignement sur le repo du développeur d'origine s'il arrive un jour
+   (chiffres exacts, branche Influence, formules).
 
-- `src/services/gameEngine.js` — moteur de jeu pur porté depuis le premier
-  build v0.1.0, comportement strictement identique, aucun rééquilibrage.
-  RNG seedable (mulberry32), état de vie sérialisable en JSON. Fonctions
-  principales : `nouvelleVie(seed)`, `choisirBranche`, `histogrammeVol /
-  Vente / Braquage`, `actionVol / Vente / Braquage / Publier / Etudier /
-  Apprendre / Demenager / Soin / Repos`, mini-jeu finance
-  (`commencerAnneeFinance`, `resoudreAppel`, `finirAnneeFinance`),
-  immobilier (`acheterBien`, `lancerTravaux`, `basculerLocation`,
-  `vendreBien`), `topPourFortune`, `serialiser / deserialiser`.
-- `src/services/gameData.js` — toutes les données d'équilibrage éditables
-  (pays et poids de naissance, ancres Top %, branches et rangs, actions,
-  biens, événements), portées telles quelles.
-- `tests/engine.test.js` — les 14 tests moteur, verts via `npm test`,
-  aucune dépendance externe.
-- `tools/simulate.js` — simulation de milliers de vies par stratégie
-  (`npm run simulate`).
-- `INVENTAIRE.md` — ce qui a été observé / inféré / non vérifié en jouant
-  au jeu d'origine (3 vies), base des mécaniques ci-dessus.
-- `ARCHITECTURE.md` — deux régimes (entraînement local / classée serveur
-  autorité), contrat API v1 proposé, garde-fous backend.
+## Décisions ouvertes
 
-Reste à faire côté Muse, dans l'ordre, une fois les décisions
-d'architecture prises (voir section suivante) :
-
-1. `POST /api/vies` + reprise de vie + `POST /api/vies/:id/actions`,
-   avec les garde-fous d'`ARCHITECTURE.md` (seed jamais exposée en
-   classé, validation serveur 409, idempotence `clientActionId`).
-2. Histogrammes et mini-jeu finance en API.
-3. Classement et Vie du jour, seulement une fois la boucle classée
-   prouvée de bout en bout.
-
-## Notes d'architecture / blocages
-
-- **Stack et hébergement backend : à décider** (avec Tony, et selon ce que
-  Bolt met en place côté UI — si un backend type Supabase existe déjà, le
-  contrat API se branche dessus au lieu d'en créer un second). Le moteur
-  est du JavaScript pur sans dépendance : il tourne tel quel côté serveur
-  Node comme côté navigateur pour l'entraînement.
-- **Auth classée : à décider.** Proposition : compte obligatoire pour la
-  Classée et le classement, entraînement sans compte et 100 % local.
-- **Classée = serveur autorité.** Le client envoie des intentions
-  d'action, jamais un état modifié ; seed et état du RNG ne sortent jamais
-  du serveur en mode classé. Détail dans `ARCHITECTURE.md`.
 - **Périmètre d'autorisation du développeur du jeu d'origine : non
   confirmé** (code, textes, données, design, nom, usage commercial).
-  L'implémentation actuelle est originale et reconstruite d'après
-  l'observation du jeu ; **pas de publication commerciale** tant que le
-  périmètre n'est pas confirmé. Si le repo d'origine arrive, on alignera
-  les chiffres exacts dessus.
-- Branche Influence, rangs supérieurs et formules exactes : reconstructions
-  documentées dans `INVENTAIRE.md`, à aligner si la source arrive.
+  Implémentation originale reconstruite d'après observation ; **pas de
+  publication commerciale** tant que ce n'est pas confirmé.
+- Auth classée : forme des comptes (email, pseudo seul, invitation…).
+- Branche Influence, rangs supérieurs et formules exactes :
+  reconstructions documentées dans `INVENTAIRE.md`.
